@@ -55,8 +55,7 @@ class MiddlewareTest extends TestCase
 
     public function test_it_can_be_extended_to_accept_post_requests(): void
     {
-        $middleware = new class extends UtmParameters
-        {
+        $middleware = new class extends UtmParameters {
             protected function shouldAcceptUtmParameter(Request $request): bool
             {
                 return $request->isMethod('GET') || $request->isMethod('POST');
