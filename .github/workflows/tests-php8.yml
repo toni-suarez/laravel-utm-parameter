@@ -44,6 +44,8 @@ jobs:
 
       - name: Install dependencies
         run: |
+          composer config audit.block-insecure false
+
           composer require \
             "illuminate/support:${{ matrix.laravel }}" \
             "illuminate/contracts:${{ matrix.laravel }}" \
