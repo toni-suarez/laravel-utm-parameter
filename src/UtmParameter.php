@@ -177,7 +177,8 @@ class UtmParameter
         $maxLength = is_int($maxLengthConfig) && $maxLengthConfig > 0 ? $maxLengthConfig : null;
 
         return collect($request->input())
-            ->filter(fn ($value, $key): bool => is_string($key)
+            ->filter(
+                fn ($value, $key): bool => is_string($key)
                 && Str::startsWith($key, 'utm_')
                 && in_array($key, $allowedKeys, true)
                 && (is_string($value) || is_int($value) || is_float($value))
