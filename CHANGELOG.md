@@ -2,7 +2,7 @@
 
 Here is a look at what has changed across releases of **Laravel UTM-Parameters** over time.
 
-## [Unreleased]
+## [12.1.0] - 2026-12-12
 
 ### Improved
 - Added `declare(strict_types=1);`, complete type hints, and `#[Override]` attributes across source files and tests.
