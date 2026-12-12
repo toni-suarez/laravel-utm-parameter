@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Suarez\UtmParameter\Middleware;
 
 use Closure;
@@ -10,8 +12,10 @@ class UtmParameters
 {
     /**
      * Handle an incoming request.
+     *
+     * @param  Closure(Request): mixed  $next
      */
-    public function handle(Request $request, Closure $next)
+    public function handle(Request $request, Closure $next): mixed
     {
         if ($this->shouldAcceptUtmParameter($request)) {
             UtmParameter::boot($request);
@@ -21,7 +25,7 @@ class UtmParameters
     }
 
     /**
-     * Determines whether the given request/response pair should accept UTM-Parameters.
+     * Determine whether the given request should accept UTM parameters.
      */
     protected function shouldAcceptUtmParameter(Request $request): bool
     {
