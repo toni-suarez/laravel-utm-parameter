@@ -1,113 +1,220 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Suarez\UtmParameter;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class UtmParameter
 {
     /**
-     * Bag containing all UTM-Parameters.
+     * Bag containing all UTM parameters.
      *
-     * @var array
+     * @var array<string, string>|null
      */
-    public $parameters;
+    public ?array $parameters;
 
-    public function __construct($parameters = [])
+    /**
+     * Session key used to store UTM parameters.
+     */
+    public string $sessionKey;
+
+    /**
+     * @param  array<string, string>  $parameters
+     */
+    public function __construct(array $parameters = [])
     {
-        $this->parameters = is_string($parameters)
-            ? json_decode($parameters, true)
-            : $parameters;
+        $sessionKey = config('utm-parameter.session_key', 'utm');
+        $this->sessionKey = is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : 'utm';
+        $this->parameters = $parameters;
     }
 
     /**
-     * Bootstrap UtmParameter.
-     *
-     * @param array|string|null $parameters
-     *
-     * @return UtmParameter
+     * Bootstrap UtmParameter for the given request.
      */
-    public function boot($parameters = null)
+    public function boot(Request $request): self
     {
-        if (!$parameters) {
-            $parameters = self::getParameter();
-            session(['utm' => $parameters]);
+        $this->parameters = $this->useRequestOrSession($request);
+
+        return $this;
+    }
+
+    /**
+     * Resolve whether UTM parameters should come from the request or the session.
+     *
+     * @return array<string, string>
+     */
+    public function useRequestOrSession(Request $request): array
+    {
+        $requestParameters = $this->getParameter($request);
+        $sessionParameters = $this->all();
+
+        if ($requestParameters === []) {
+            return $sessionParameters;
         }
 
-        $this->parameters = is_string($parameters)
-            ? json_decode($parameters, true)
-            : $parameters;
+        if ($sessionParameters === []) {
+            session([$this->sessionKey => $requestParameters]);
 
-        return app(UtmParameter::class, $parameters);
-    }
-
-    /**
-     * Retrieve all UTM-Parameter.
-     *
-     * @return array
-     */
-    public static function all()
-    {
-        return app(UtmParameter::class)->parameters ?? [];
-    }
-
-    /**
-     * Retrieve a UTM-Parameter by key.
-     *
-     * @param string $key
-     *
-     * @return string|null
-     */
-    public static function get($key)
-    {
-        $parameters = self::all();
-
-        if (strpos($key, 'utm_') === false) {
-            $key = 'utm_'.$key;
+            return $requestParameters;
         }
 
-        if (!array_key_exists($key, $parameters)) {
-            return null;
+        if ((bool) config('utm-parameter.override_utm_parameters', false)) {
+            $mergedParameters = array_merge($sessionParameters, $requestParameters);
+            session([$this->sessionKey => $mergedParameters]);
+
+            return $mergedParameters;
+        }
+
+        return $sessionParameters;
+    }
+
+    /**
+     * Retrieve all stored UTM parameters.
+     *
+     * @return array<string, string>
+     */
+    public function all(): array
+    {
+        $parameters = session($this->sessionKey);
+
+        if (! is_array($parameters)) {
+            return [];
+        }
+
+        return array_filter(
+            $parameters,
+            fn ($value, $key): bool => is_string($key) && is_string($value),
+            ARRAY_FILTER_USE_BOTH
+        );
+    }
+
+    /**
+     * Retrieve a UTM parameter by key.
+     */
+    public function get(string $key, ?string $default = null): ?string
+    {
+        $parameters = $this->all();
+        $key = $this->ensureUtmPrefix($key);
+
+        if (! array_key_exists($key, $parameters) || ! is_string($parameters[$key])) {
+            return $default;
         }
 
         return $parameters[$key];
     }
 
     /**
-     * Determine if a UTM-Parameter exists.
-     *
-     * @param string $key
-     * @param string $value
-     *
-     * @return bool
+     * Determine if a UTM parameter exists (and optionally matches the given value).
      */
-    public static function has($key, $value = null)
+    public function has(string $key, ?string $value = null): bool
     {
-        $parameters = self::all();
+        $parameter = $this->get($key);
 
-        if (strpos($key, 'utm_') === false) {
-            $key = 'utm_'.$key;
-        }
-
-        if (!array_key_exists($key, $parameters)) {
+        if ($parameter === null) {
             return false;
         }
 
-        if (array_key_exists($key, $parameters) && $value !== null) {
-            return self::get($key) === $value;
+        if ($value !== null) {
+            return $parameter === $value;
         }
 
         return true;
     }
 
     /**
-     * Retrieve all UTM-Parameter from the URI.
-     *
-     * @return array
+     * Determine if a UTM parameter contains the given substring.
      */
-    protected static function getParameter()
+    public function contains(string $key, string $value): bool
     {
-        return collect(request()->all())
-            ->filter(fn ($value, $key) => substr($key, 0, 4) === 'utm_')
-            ->map(fn ($value) => htmlspecialchars($value, ENT_QUOTES, 'UTF-8'))
-            ->toArray();
+        if ($value === '') {
+            return false;
+        }
+
+        $parameter = $this->get($key);
+
+        if ($parameter === null) {
+            return false;
+        }
+
+        return Str::contains($parameter, $value);
+    }
+
+    /**
+     * Clear and remove the stored UTM parameters from the session.
+     */
+    public function clear(): bool
+    {
+        session()->forget($this->sessionKey);
+        $this->parameters = [];
+
+        return true;
+    }
+
+    /**
+     * Extract and sanitize allowed UTM parameters from the request.
+     *
+     * @return array<string, string>
+     */
+    protected function getParameter(Request $request): array
+    {
+        $allowedKeys = config('utm-parameter.allowed_utm_parameters', [
+            'utm_source',
+            'utm_medium',
+            'utm_campaign',
+            'utm_term',
+            'utm_content',
+            'utm_campaign_id',
+        ]);
+
+        if (! is_array($allowedKeys)) {
+            $allowedKeys = [];
+        }
+
+        $maxLengthConfig = config('utm-parameter.max_value_length', 255);
+        $maxLength = is_int($maxLengthConfig) && $maxLengthConfig > 0 ? $maxLengthConfig : null;
+
+        return collect($request->input())
+            ->filter(fn ($value, $key): bool => is_string($key)
+                && Str::startsWith($key, 'utm_')
+                && in_array($key, $allowedKeys, true)
+                && (is_string($value) || is_int($value) || is_float($value))
+            )
+            ->mapWithKeys(fn ($value, string $key): array => [
+                htmlspecialchars($key, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') => $this->sanitizeValue($value, $maxLength),
+            ])
+            ->filter(fn (string $value): bool => $value !== '')
+            ->all();
+    }
+
+    /**
+     * Strip control characters, truncate, and HTML-escape a UTM parameter value.
+     *
+     * @param  string|int|float  $value
+     */
+    protected function sanitizeValue($value, ?int $maxLength): string
+    {
+        $cleaned = preg_replace('/[\x00-\x1F\x7F]+/', '', (string) $value) ?? '';
+        $cleaned = trim($cleaned);
+
+        if ($maxLength !== null) {
+            $cleaned = mb_substr($cleaned, 0, $maxLength, 'UTF-8');
+        }
+
+        if ($cleaned === '') {
+            return '';
+        }
+
+        return htmlspecialchars($cleaned, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Ensure the key starts with the 'utm_' prefix.
+     */
+    protected function ensureUtmPrefix(string $key): string
+    {
+        return Str::startsWith($key, 'utm_') ? $key : 'utm_'.$key;
     }
 }
