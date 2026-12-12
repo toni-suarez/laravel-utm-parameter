@@ -177,17 +177,27 @@ class UtmParameter
         $maxLength = is_int($maxLengthConfig) && $maxLengthConfig > 0 ? $maxLengthConfig : null;
 
         return collect($request->input())
-            ->filter(
-                fn ($value, $key): bool => is_string($key)
-                && Str::startsWith($key, 'utm_')
-                && in_array($key, $allowedKeys, true)
-                && (is_string($value) || is_int($value) || is_float($value))
-            )
+            ->filter(fn ($value, $key): bool => $this->isAllowedParameter($key, $value, $allowedKeys))
             ->mapWithKeys(fn ($value, string $key): array => [
                 htmlspecialchars($key, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') => $this->sanitizeValue($value, $maxLength),
             ])
             ->filter(fn (string $value): bool => $value !== '')
             ->all();
+    }
+
+    /**
+     * Determine whether the given request entry is an allowed scalar UTM parameter.
+     *
+     * @param  mixed  $key
+     * @param  mixed  $value
+     * @param  array<int, mixed>  $allowedKeys
+     */
+    protected function isAllowedParameter($key, $value, array $allowedKeys): bool
+    {
+        return is_string($key)
+            && Str::startsWith($key, 'utm_')
+            && in_array($key, $allowedKeys, true)
+            && (is_string($value) || is_int($value) || is_float($value));
     }
 
     /**
