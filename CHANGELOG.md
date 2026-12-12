@@ -2,7 +2,7 @@
 
 Here is a look at what has changed across releases of **Laravel UTM-Parameters** over time.
 
-## [Unreleased]
+## [8.1.0] - 2026-12-12
 
 ### Added
 - Added full feature parity with newer branches on Laravel 8 (`^8.0`) and PHP `^7.4|^8.0`:
